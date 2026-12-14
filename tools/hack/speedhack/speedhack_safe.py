@@ -1010,7 +1010,8 @@ class SpeedhackApp:
         print("正在退出...")
         self.exit_event.set()
         self.monitor.stop()
-        if self.controller.find_process_pid() is not None:
+        # 仅在实际注入过或当前不是 1.0x 时才需要恢复，避免退出阶段对未连接的游戏做无意义注入。
+        if self.controller.is_connected or self.controller.current_speed != 1.0:
             if self.controller.reset_speed():
                 print("已恢复游戏速度到 1.0x")
             else:
