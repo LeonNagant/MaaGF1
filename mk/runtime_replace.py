@@ -71,9 +71,21 @@ def update_interface_json(base_dir: Path):
         if "controller" in data and isinstance(data["controller"], list):
             for ctrl in data["controller"]:
                 if ctrl.get("type") == "Win32" and "win32" in ctrl:
-                    print("Found Win32 controller configuration. Updating mouse/keyboard to 4.")
-                    ctrl["win32"]["mouse"] = 4
-                    ctrl["win32"]["keyboard"] = 4
+                    win32 = ctrl["win32"]
+                    # 只处理未显式配置输入方式的 controller。
+                    # 显式配置（如 mouse="Seize" 的抢占式、或 mouse=4 的后台点击）
+                    # 已在 interface.json 中按需设定，构建 Luna 变体时不得覆盖，
+                    # 否则 GUI 里两种方式的选择会失效。
+                    if "mouse" in win32 or "keyboard" in win32:
+                        print("Controller '%s' has explicit mouse/keyboard config, keeping as-is."
+                              % ctrl.get("name", "<unnamed>"))
+                        found = True
+                        continue
+                    print("Found Win32 controller '%s' without input method. "
+                          "Updating mouse/keyboard to 4 (PostMessage)."
+                          % ctrl.get("name", "<unnamed>"))
+                    win32["mouse"] = 4
+                    win32["keyboard"] = 4
                     found = True
         
         if not found:
