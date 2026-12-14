@@ -456,6 +456,9 @@ debug
 
 # Hack
 tools/hack/**/*.json
+tools/hack/*/build/
+tools/hack/*/dist/
+__pycache__/
 *.gz
 
 # Scons

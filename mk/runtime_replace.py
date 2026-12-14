@@ -127,41 +127,6 @@ def build_and_copy_luna_gui(output_path: Path):
     shutil.copytree(luna_dist, output_path, dirs_exist_ok=True)
     print("Luna GUI integration complete.")
 
-LAUNCH_BACKGROUND = """@echo off
-setlocal
-chcp 65001 >nul
-cd /d "%~dp0"
-
-echo [1/3] Starting Luna background injector (headless)...
-start "" luna.exe --daemon
-
-echo [2/3] Waiting for the pipe to initialize...
-timeout /t 2 /nobreak >nul
-
-echo [3/3] Launching MAA...
-start "" MFAAvalonia.exe
-
-echo.
-echo Done. In the MAA connection window, select the controller:
-echo     "桌面端-后台点击(需Luna)"
-echo If the game is not running yet, the injector waits and attaches
-echo automatically as soon as it starts. Status log: luna_daemon.log
-endlocal
-"""
-
-STOP_BACKGROUND = """@echo off
-chcp 65001 >nul
-taskkill /IM luna.exe /F >nul 2>&1
-echo Luna background injector stopped.
-"""
-
-def install_launcher(output_path: Path):
-    """Drop one-click start/stop scripts into the Luna release package."""
-    (output_path / "启动后台点击.cmd").write_text(LAUNCH_BACKGROUND, encoding="utf-8-sig")
-    (output_path / "停止后台点击.cmd").write_text(STOP_BACKGROUND, encoding="utf-8-sig")
-    print("Installed background-click launcher scripts.")
-
-
 def main():
     args = parse_args()
     base_path = Path(args.base)
@@ -189,11 +154,10 @@ def main():
     # 3. Modify JSON
     update_interface_json(output_path)
     
-    # 4. Compile and append Luna executable
+    # 4. Compile and append Luna executable.
+    # MFAAvalonia 的“扩展功能”页会随 GUI 生命周期自动拉起/回收 luna.exe --daemon，
+    # 因此不再生成单独的启动/停止脚本。
     build_and_copy_luna_gui(output_path)
-
-    # 5. One-click launcher / stopper for the background-click controller
-    install_launcher(output_path)
 
     print(f"[OK] Runtime replace completed. Output: {output_path}")
 
