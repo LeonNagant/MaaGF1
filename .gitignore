@@ -37,6 +37,10 @@ build-*
 *.out
 *.app
 
+# Deployed agent runtime under assets (source of truth is /agent at repo root)
+/assets/agent/agent.conf
+/assets/runtimes/
+
 Debug
 Release
 .vs
