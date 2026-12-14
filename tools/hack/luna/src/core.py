@@ -2,6 +2,7 @@ import frida
 import time
 import os
 import sys
+import threading
 from ipc import NamedPipeServer
 
 def get_resource_path(relative_path):
@@ -13,13 +14,14 @@ def get_resource_path(relative_path):
     return os.path.join(base_path, relative_path)
 
 class LunaService:
-    def __init__(self, target_process, pipe_name):
+    def __init__(self, target_process, pipe_name, daemon=False):
         self.target_process = target_process
         self.pipe_name = pipe_name
         self.server = None
         self.session = None
         self.global_script = None
         self.running = False
+        self.daemon = daemon
         self.script_path = get_resource_path("hook.js")
 
     def _on_frida_message(self, message, data):
@@ -61,21 +63,99 @@ class LunaService:
             print(f"[!] Handler Exception: {e}")
             return "ERR_EXCEPTION"
 
+    def _attach_and_inject(self):
+        """Attach to the target process and load the hook script.
+
+        Returns True on success, False if the process is not available or
+        injection failed. Kept as a single unit so the daemon loop can retry
+        the whole attach->inject sequence after a game restart.
+        """
+        self.session = frida.attach(self.target_process)
+        with open(self.script_path, "r", encoding="utf-8") as f:
+            jscode = f.read()
+        script = self.session.create_script(jscode)
+        script.on('message', self._on_frida_message)
+        script.load()
+        self.global_script = script
+        return True
+
+    def _clear_session(self):
+        """Drop references to a dead session/script without stopping the pipe."""
+        if self.session:
+            try:
+                self.session.detach()
+            except Exception:
+                pass
+        self.session = None
+        self.global_script = None
+
+    def _daemon_loop(self):
+        """Run forever: attach when the game appears, re-inject after restart."""
+        retry = 0
+        detached = threading.Event()
+
+        def on_detached(reason, data):
+            print(f"[!] Game detached ({reason}); will re-inject when it is back.")
+            detached.set()
+
+        while self.running:
+            if not self.session:
+                try:
+                    if self._attach_and_inject():
+                        self.session.on('detached', on_detached)
+                        retry = 0
+                        detached.clear()
+                        print(f"[+] Attached to {self.target_process}, hook loaded.")
+                        print(f"[+] Pipe '\\\\.\\pipe\\{self.pipe_name}' ready.")
+                    else:
+                        raise RuntimeError("injection returned False")
+                except Exception as e:
+                    retry += 1
+                    if retry == 1 or retry % 15 == 0:
+                        print(f"[.] Waiting for {self.target_process}... ({e})")
+                    time.sleep(2)
+                continue
+
+            # Session alive: wait for the game to exit, then loop back to attach.
+            detached.wait(timeout=1)
+            if detached.is_set() or not self.session:
+                self._clear_session()
+                detached.clear()
+
+    def start_blocking(self):
+        """Start the service and block until stop() is called (daemon mode).
+
+        Unlike start(), this never gives up looking for the game and survives
+        game restarts by re-attaching and re-injecting automatically.
+        """
+        self.server = NamedPipeServer(self.pipe_name, self._pipe_handler)
+        self.server.start()
+        self.running = True
+        print(f"[*] Luna daemon starting. Target: {self.target_process}")
+        try:
+            self._daemon_loop()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            self.stop()
+        return True
+
     def start(self):
         print(f"[*] Luna Service Starting...")
         print(f"[*] Target Process: {self.target_process}")
-        
+
         self.server = NamedPipeServer(self.pipe_name, self._pipe_handler)
         self.server.start()
 
         self.running = True
         retry_count = 0
-        
+
         while self.running:
             try:
-                self.session = frida.attach(self.target_process)
-                print(f"[+] Attached to {self.target_process}")
-                break
+                if self._attach_and_inject():
+                    print(f"[+] Attached to {self.target_process}")
+                    break
+                raise RuntimeError("injection returned False")
             except Exception as e:
                 retry_count += 1
                 print(f"[.] Waiting for process... ({e})")
@@ -88,19 +168,8 @@ class LunaService:
         if not self.running:
             return False
 
-        try:
-            with open(self.script_path, "r", encoding="utf-8") as f:
-                jscode = f.read()
-                
-            self.global_script = self.session.create_script(jscode)
-            self.global_script.on('message', self._on_frida_message)
-            self.global_script.load()
-            print(f"[+] Hook loaded. Pipe '\\\\.\\pipe\\{self.pipe_name}' ready.")
-            return True
-        except Exception as e:
-            print(f"[!] Error loading script: {e}")
-            self.stop()
-            return False
+        print(f"[+] Hook loaded. Pipe '\\\\.\\pipe\\{self.pipe_name}' ready.")
+        return True
 
     def stop(self):
         print("[*] Stopping Luna Service...")

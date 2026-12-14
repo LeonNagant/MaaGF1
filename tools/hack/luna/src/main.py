@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk
 import threading
 import sys
+import os
 from core import LunaService
 
 class RedirectText:
@@ -117,7 +118,49 @@ def on_closing():
     sys.exit(0)
 
 if __name__ == "__main__":
-    root = tk.Tk()
-    app = LunaGUI(root)
-    root.protocol("WM_DELETE_WINDOW", on_closing)
-    root.mainloop()
+    if "--daemon" in sys.argv:
+        # Headless mode: no GUI, auto-attach the game, survive restarts.
+        # Defaults match the Luna build of MaaFramework (pipe MaaLunaPipe).
+
+        # console=False builds have no stdout; mirror prints into a log file so
+        # users can confirm the inject actually happened.
+        log_path = os.path.join(os.path.dirname(sys.executable), "luna_daemon.log")
+        class _Tee:
+            def __init__(self, *streams):
+                self.streams = streams
+            def write(self, s):
+                for st in self.streams:
+                    try:
+                        st.write(s)
+                    except Exception:
+                        pass
+            def flush(self):
+                for st in self.streams:
+                    try:
+                        st.flush()
+                    except Exception:
+                        pass
+        try:
+            log_file = open(log_path, "a", encoding="utf-8")
+            log_file.write("\n=== Luna daemon start ===\n")
+            log_file.flush()
+            sys.stdout = _Tee(sys.stdout, log_file)
+            sys.stderr = sys.stdout
+        except Exception:
+            pass
+
+        if "--pipe" in sys.argv:
+            pipe = sys.argv[sys.argv.index("--pipe") + 1]
+        else:
+            pipe = "MaaLunaPipe"
+        if "--process" in sys.argv:
+            process = sys.argv[sys.argv.index("--process") + 1]
+        else:
+            process = "GrilsFrontLine.exe"
+        service = LunaService(process, pipe, daemon=True)
+        service.start_blocking()
+    else:
+        root = tk.Tk()
+        app = LunaGUI(root)
+        root.protocol("WM_DELETE_WINDOW", on_closing)
+        root.mainloop()
