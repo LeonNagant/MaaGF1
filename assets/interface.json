@@ -15,7 +15,9 @@
       "type": "Win32",
       "win32": {
         "class_regex": ".*",
-        "window_regex": "少女前线|[Gg][Ii][Rr][Ll][Ss][\\s']*[Ff][Rr][Oo][Nn][Tt][Ll][Ii][Nn][Ee]"
+        "window_regex": "少女前线|[Gg][Ii][Rr][Ll][Ss][\\s']*[Ff][Rr][Oo][Nn][Tt][Ll][Ii][Nn][Ee]",
+        "mouse": "Seize",
+        "keyboard": "Seize"
       }
     }
   ],
