@@ -2524,9 +2524,5 @@
         }
       ]
     }
-  },
-    "agent": {
-        "child_exec": "{PROJECT_DIR}/agent/dist/maa_agent.exe",
-        "child_args": []
-    }
+  }
 }
