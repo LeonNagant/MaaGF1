@@ -10,6 +10,14 @@ from pathlib import Path
 # Provide a root path reference
 PROJECT_ROOT = Path(__file__).parent.parent.resolve()
 
+# Windows CI runners default stdout to the legacy code page (cp1252/charmap),
+# which cannot encode controller names such as "桌面端-后台点击(需Luna)".
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 def parse_args():
     parser = argparse.ArgumentParser(description="MaaGFL Runtime Replacer (Luna Build)")
     parser.add_argument("--base", required=True, help="Path to the base GUI directory (unzipped)")
