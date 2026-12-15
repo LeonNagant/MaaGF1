@@ -37,7 +37,7 @@ class LunaGUI:
 
         # Target Process
         tk.Label(frame_top, text="Target Process:").grid(row=0, column=0, sticky=tk.W, pady=5)
-        self.combo_process = ttk.Combobox(frame_top, values=["GirlsFrontLine.exe", "MaaGFL.exe", "Unity.exe"], width=25)
+        self.combo_process = ttk.Combobox(frame_top, values=["auto", "GirlsFrontLine.exe", "GrilsFrontLine.exe", "MaaGFL.exe", "Unity.exe"], width=25)
         self.combo_process.current(0)
         self.combo_process.grid(row=0, column=1, padx=10, pady=5)
 
@@ -156,7 +156,8 @@ if __name__ == "__main__":
         if "--process" in sys.argv:
             process = sys.argv[sys.argv.index("--process") + 1]
         else:
-            process = "GirlsFrontLine.exe"
+            # Auto: try both Epic (GirlsFrontLine.exe) and Steam (GrilsFrontLine.exe).
+            process = "auto"
         service = LunaService(process, pipe, daemon=True)
         service.start_blocking()
     else:

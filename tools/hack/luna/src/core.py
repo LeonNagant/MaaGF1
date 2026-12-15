@@ -5,6 +5,34 @@ import sys
 import threading
 from ipc import NamedPipeServer
 
+# The game ships with two different exe spellings:
+#   Epic  : GirlsFrontLine.exe
+#   Steam : GrilsFrontLine.exe (upstream typo that has never been fixed)
+# Auto mode tries both names so the daemon works with either store version.
+DEFAULT_TARGET_PROCESSES = ("GirlsFrontLine.exe", "GrilsFrontLine.exe")
+
+
+def expand_target_processes(target_process):
+    """Resolve a configured target into the ordered list of process names to try."""
+    raw = (target_process or "").strip()
+    if not raw or raw.lower() == "auto":
+        return list(DEFAULT_TARGET_PROCESSES)
+
+    names = [part.strip() for part in raw.replace(";", ",").split(",") if part.strip()]
+    if not names:
+        return list(DEFAULT_TARGET_PROCESSES)
+
+    # If one of the game exe names is configured, keep the other spelling as a
+    # fallback so a Steam/Epic switch does not require editing the config.
+    lowered = {name.lower() for name in names}
+    if any(name.lower() in {candidate.lower() for candidate in DEFAULT_TARGET_PROCESSES} for name in names):
+        for candidate in DEFAULT_TARGET_PROCESSES:
+            if candidate.lower() not in lowered:
+                names.append(candidate)
+                lowered.add(candidate.lower())
+    return names
+
+
 def get_resource_path(relative_path):
     """ Get absolute path to resource, works for dev and for PyInstaller """
     try:
@@ -15,7 +43,9 @@ def get_resource_path(relative_path):
 
 class LunaService:
     def __init__(self, target_process, pipe_name, daemon=False):
-        self.target_process = target_process
+        self.target_process = target_process or "auto"
+        self.target_processes = expand_target_processes(target_process)
+        self.attached_process = None
         self.pipe_name = pipe_name
         self.server = None
         self.session = None
@@ -70,14 +100,35 @@ class LunaService:
         injection failed. Kept as a single unit so the daemon loop can retry
         the whole attach->inject sequence after a game restart.
         """
-        self.session = frida.attach(self.target_process)
-        with open(self.script_path, "r", encoding="utf-8") as f:
-            jscode = f.read()
-        script = self.session.create_script(jscode)
-        script.on('message', self._on_frida_message)
-        script.load()
-        self.global_script = script
-        return True
+        last_error = None
+        for process_name in self.target_processes:
+            try:
+                session = frida.attach(process_name)
+            except Exception as e:
+                last_error = e
+                continue
+
+            try:
+                with open(self.script_path, "r", encoding="utf-8") as f:
+                    jscode = f.read()
+                script = session.create_script(jscode)
+                script.on('message', self._on_frida_message)
+                script.load()
+            except Exception:
+                try:
+                    session.detach()
+                except Exception:
+                    pass
+                raise
+
+            self.session = session
+            self.global_script = script
+            self.attached_process = process_name
+            return True
+
+        raise RuntimeError(
+            f"no target process found (tried: {', '.join(self.target_processes)}): {last_error}"
+        )
 
     def _clear_session(self):
         """Drop references to a dead session/script without stopping the pipe."""
@@ -88,6 +139,7 @@ class LunaService:
                 pass
         self.session = None
         self.global_script = None
+        self.attached_process = None
 
     def _daemon_loop(self):
         """Run forever: attach when the game appears, re-inject after restart."""
@@ -105,14 +157,14 @@ class LunaService:
                         self.session.on('detached', on_detached)
                         retry = 0
                         detached.clear()
-                        print(f"[+] Attached to {self.target_process}, hook loaded.")
+                        print(f"[+] Attached to {self.attached_process or self.target_process}, hook loaded.")
                         print(f"[+] Pipe '\\\\.\\pipe\\{self.pipe_name}' ready.")
                     else:
                         raise RuntimeError("injection returned False")
                 except Exception as e:
                     retry += 1
                     if retry == 1 or retry % 15 == 0:
-                        print(f"[.] Waiting for {self.target_process}... ({e})")
+                        print(f"[.] Waiting for {' / '.join(self.target_processes)}... ({e})")
                     time.sleep(2)
                 continue
 
@@ -131,7 +183,7 @@ class LunaService:
         self.server = NamedPipeServer(self.pipe_name, self._pipe_handler)
         self.server.start()
         self.running = True
-        print(f"[*] Luna daemon starting. Target: {self.target_process}")
+        print(f"[*] Luna daemon starting. Target: {' / '.join(self.target_processes)}")
         try:
             self._daemon_loop()
         except KeyboardInterrupt:
@@ -142,7 +194,7 @@ class LunaService:
 
     def start(self):
         print(f"[*] Luna Service Starting...")
-        print(f"[*] Target Process: {self.target_process}")
+        print(f"[*] Target Process: {' / '.join(self.target_processes)}")
 
         self.server = NamedPipeServer(self.pipe_name, self._pipe_handler)
         self.server.start()
@@ -153,7 +205,7 @@ class LunaService:
         while self.running:
             try:
                 if self._attach_and_inject():
-                    print(f"[+] Attached to {self.target_process}")
+                    print(f"[+] Attached to {self.attached_process or self.target_process}")
                     break
                 raise RuntimeError("injection returned False")
             except Exception as e:
