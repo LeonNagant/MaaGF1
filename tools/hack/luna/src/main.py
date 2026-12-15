@@ -1,5 +1,3 @@
-import tkinter as tk
-from tkinter import ttk
 import threading
 import sys
 import os
@@ -39,7 +37,7 @@ class LunaGUI:
 
         # Target Process
         tk.Label(frame_top, text="Target Process:").grid(row=0, column=0, sticky=tk.W, pady=5)
-        self.combo_process = ttk.Combobox(frame_top, values=["GrilsFrontLine.exe", "MaaGFL.exe", "Unity.exe"], width=25)
+        self.combo_process = ttk.Combobox(frame_top, values=["GirlsFrontLine.exe", "MaaGFL.exe", "Unity.exe"], width=25)
         self.combo_process.current(0)
         self.combo_process.grid(row=0, column=1, padx=10, pady=5)
 
@@ -134,6 +132,8 @@ if __name__ == "__main__":
                         st.write(s)
                     except Exception:
                         pass
+                if s and s.endswith("\n"):
+                    self.flush()
             def flush(self):
                 for st in self.streams:
                     try:
@@ -156,10 +156,15 @@ if __name__ == "__main__":
         if "--process" in sys.argv:
             process = sys.argv[sys.argv.index("--process") + 1]
         else:
-            process = "GrilsFrontLine.exe"
+            process = "GirlsFrontLine.exe"
         service = LunaService(process, pipe, daemon=True)
         service.start_blocking()
     else:
+        # tkinter is only needed for the interactive GUI; importing it lazily lets
+        # --daemon run in builds without tk/tcl (and avoids a startup crash).
+        import tkinter as tk
+        from tkinter import ttk
+
         root = tk.Tk()
         app = LunaGUI(root)
         root.protocol("WM_DELETE_WINDOW", on_closing)
