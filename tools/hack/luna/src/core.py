@@ -53,10 +53,25 @@ class LunaService:
         self.running = False
         self.daemon = daemon
         self.script_path = get_resource_path("hook.js")
+        self._update_lock = threading.Lock()
+        self._ack_lock = threading.Lock()
+        self._pending_ack = None
+        self._ack_seq = 0
+        self._first_move_logged = False
 
     def _on_frida_message(self, message, data):
         if message['type'] == 'send':
             payload = message['payload']
+            if isinstance(payload, dict) and payload.get('type') == 'ack':
+                try:
+                    ack_seq = int(payload.get('seq', -1))
+                except Exception:
+                    ack_seq = -1
+                with self._ack_lock:
+                    pending = self._pending_ack
+                    if pending is not None and pending[0] == ack_seq:
+                        pending[1].set()
+                return
             if isinstance(payload, dict) and payload.get('type') == 'error':
                  print(f"[!] Hook Error: {payload.get('stack')}")
             else:
@@ -64,8 +79,38 @@ class LunaService:
         elif message['type'] == 'error':
             print(f"[!] Frida Error: {message['stack']}")
 
+    def _update_pos(self, x, y, timeout=0.25):
+        """Post UPDATE_POS and wait until the Frida script confirms it applied.
+
+        Waiting for the JS-side ack closes the race where MAA already posts
+        WM_MOUSEMOVE/WM_LBUTTONDOWN before Frida has processed the updated
+        coordinates (which would make the game read the previous position,
+        initially (0, 0)).
+        """
+        script = self.global_script
+        if not script:
+            return False
+        with self._update_lock:
+            event = threading.Event()
+            with self._ack_lock:
+                self._ack_seq += 1
+                seq = self._ack_seq
+                self._pending_ack = (seq, event)
+            try:
+                script.post({'type': 'UPDATE_POS', 'x': x, 'y': y, 'seq': seq})
+            except Exception as e:
+                with self._ack_lock:
+                    self._pending_ack = None
+                print(f"[!] Failed to post UPDATE_POS: {e}")
+                return False
+            acked = event.wait(timeout)
+            with self._ack_lock:
+                self._pending_ack = None
+            return acked
+
     def _pipe_handler(self, msg):
-        if not self.global_script:
+        script = self.global_script
+        if not script:
             return "ERR_NO_SCRIPT"
 
         try:
@@ -76,16 +121,22 @@ class LunaService:
             cmd = parts[0]
             if cmd == 'MOVE' and len(parts) == 3:
                 x, y = int(parts[1]), int(parts[2])
-                self.global_script.post({'type': 'UPDATE_POS', 'x': x, 'y': y})
-                return "OK"
+                acked = self._update_pos(x, y)
+                if not self._first_move_logged:
+                    self._first_move_logged = True
+                    print(f"[+] First MOVE received: ({x}, {y}), ack={acked}")
+                return "OK" if acked else "ERR_ACK_TIMEOUT"
                 
             elif cmd == 'WHEEL' and len(parts) >= 4:
                 delta = int(parts[1])
                 x = int(parts[2])
                 y = int(parts[3])
-                self.global_script.post({'type': 'UPDATE_POS', 'x': x, 'y': y})
-                self.global_script.post({'type': 'SIMULATE_WHEEL', 'delta': delta})
-                return "OK"
+                acked = self._update_pos(x, y)
+                try:
+                    script.post({'type': 'SIMULATE_WHEEL', 'delta': delta})
+                except Exception as e:
+                    print(f"[!] Failed to post SIMULATE_WHEEL: {e}")
+                return "OK" if acked else "ERR_ACK_TIMEOUT"
 
             else:
                 return "ERR_INVALID_CMD"

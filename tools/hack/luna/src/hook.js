@@ -3,6 +3,7 @@
 var State = {
 	mode: "inject", 
 	fakePos: { x: 0, y: 0 },
+	hasFakePos: false,	// Only spoof after MAA explicitly syncs a position
 	blockWheel: true,	// Default: Block physical wheel
 	pendingWheel: 0,	// Store fake wheel delta to inject
 	gameHwnd: null
@@ -38,7 +39,7 @@ function debug_hook() {
 			onLeave: function(retval) {
 			if (retval.toInt32() === 0) return;
 				try {
-					if (State.mode === "inject") {
+					if (State.mode === "inject" && State.hasFakePos) {
 						this.lpPoint.writeS32(parseInt(State.fakePos.x));
 						this.lpPoint.add(4).writeS32(parseInt(State.fakePos.y));
 					}
@@ -54,7 +55,7 @@ function debug_hook() {
 			onLeave: function(retval) {
 				if (retval.toInt32() === 0) return;
 				try {
-					if (State.mode === "inject") {
+					if (State.mode === "inject" && State.hasFakePos) {
 						this.lpPoint.writeS32(parseInt(State.fakePos.x));
 						this.lpPoint.add(4).writeS32(parseInt(State.fakePos.y));
 					}
@@ -121,8 +122,16 @@ function debug_hook() {
 // ================= Message Processing =================
 recv(function onMessage(message) {
 	if (message.type === "UPDATE_POS") {
-		State.fakePos.x = message.x;
-		State.fakePos.y = message.y;
+		var fx = Number(message.x);
+		var fy = Number(message.y);
+		if (isFinite(fx) && isFinite(fy)) {
+			State.fakePos.x = fx;
+			State.fakePos.y = fy;
+			State.hasFakePos = true;
+		}
+		if (message.seq !== undefined && message.seq !== null) {
+			send({ type: 'ack', seq: message.seq });
+		}
 	}
 	else if (message.type === "SIMULATE_WHEEL") {
 		// Receive delta from Python
