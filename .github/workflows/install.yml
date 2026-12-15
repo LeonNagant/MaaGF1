@@ -48,7 +48,7 @@ jobs:
         name: Check Luna Enable Status
         run: |
           # Read luna.enable from .conf, default to false if not found
-          luna_enable=$(python -c "import configparser; c = configparser.ConfigParser(); c.read('mk/.conf'); print(c.get('luna', 'enable', fallback='false').lower())")
+          luna_enable=$(python -c "import configparser; c = configparser.ConfigParser(); c.read('mk/.conf', encoding='utf-8'); print(c.get('luna', 'enable', fallback='false').lower())")
           echo "luna_enable=$luna_enable" >> $GITHUB_OUTPUT
           echo "Luna build enabled: $luna_enable"
 
@@ -133,7 +133,7 @@ jobs:
         shell: bash
         run: |
           # Parse INI file using Python for cross-platform compatibility
-          maafw_ver=$(python -c "import configparser; c = configparser.ConfigParser(); c.read('mk/.conf'); print(c['check']['maafw'])")
+          maafw_ver=$(python -c "import configparser; c = configparser.ConfigParser(); c.read('mk/.conf', encoding='utf-8'); print(c['check']['maafw'])")
           echo "maafw_version=$maafw_ver" >> $GITHUB_OUTPUT
           echo "Target maafw version: $maafw_ver"
 
@@ -292,8 +292,8 @@ jobs:
         id: config
         shell: bash
         run: |
-          repo=$(python -c "import configparser; c = configparser.ConfigParser(); c.read('mk/.conf'); print(c['luna']['repo'])")
-          tag=$(python -c "import configparser; c = configparser.ConfigParser(); c.read('mk/.conf'); print(c['luna']['tag'])")
+          repo=$(python -c "import configparser; c = configparser.ConfigParser(); c.read('mk/.conf', encoding='utf-8'); print(c['luna']['repo'])")
+          tag=$(python -c "import configparser; c = configparser.ConfigParser(); c.read('mk/.conf', encoding='utf-8'); print(c['luna']['tag'])")
           echo "repo=$repo" >> $GITHUB_OUTPUT
           echo "tag=$tag" >> $GITHUB_OUTPUT
           echo "Luna Config: Repo=$repo, Tag=$tag"
